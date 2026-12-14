@@ -1,0 +1,60 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          mkdir proj
+          unzip -q zipblog-android.zip -d proj
+          ROOT=$(dirname "$(find proj -name settings.gradle | head -1)")
+          echo "ROOT=$ROOT" >> "$GITHUB_ENV"
+          echo "Project root: $ROOT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Bundle Node dependencies
+        run: |
+          cd "$ROOT/app/src/main/assets/nodejs-project"
+          npm install --omit=dev
+
+      - name: Download Node.js for Android (nodejs-mobile)
+        run: |
+          cd "$ROOT"
+          curl -fL -o libnode.zip https://github.com/nodejs-mobile/nodejs-mobile/releases/download/v18.20.4/nodejs-mobile-v18.20.4-android.zip
+          mkdir -p app/libnode
+          unzip -q libnode.zip -d app/libnode
+          ls app/libnode/bin/arm64-v8a
+
+      - name: Android SDK components
+        run: |
+          SDKM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          yes | $SDKM --licenses > /dev/null || true
+          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
+
+      - name: Build
+        run: |
+          cd "$ROOT"
+          gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZipBlog-apk
+          path: ${{ env.ROOT }}/app/build/outputs/apk/debug/app-debug.apk
